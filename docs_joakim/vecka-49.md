@@ -1,0 +1,27 @@
+# Vecka 49 – Argumentation för API, databas och säkerhet (samt AI i pipelinen)
+
+**Kursmål:** Fullstack 19 (argumentera för val av API, databas och säkerhet)
+
+## Vad jag förstått
+
+**API – hybrid med GraphQL och REST:** Vi valde att låta **GraphQL (`/graphql`)** sköta innehålls- och vyhämtning (startsidan, guider, turer och `createTour`/`myTours`) medan **REST** stannar kvar för autentisering (`/api/auth`), hälsokontroll (`/api/health`) och filuppladdning (`/api/photos`). Skälet är mätbart: på startsidan slog GraphQL ihop 5 REST-anrop till 1 och kapade svaret med över 81 % (`~31 kB` → `~5,6 kB`), och på turlistan minskade payloaden med 97,5 % (`~280 kB` → `~7,1 kB`) eftersom tunga `tour_logs` bara hämtas när de behövs. Schemat fungerar dessutom som typkontrakt där `password_hash` och `email` aldrig exponeras, och N+1-frågorna löstes i M5 med DataLoader. Vi valde bort **enbart utbyggt REST (BFF)** (leder till endpoint-explosion per vy utan klientstyrt kontrakt) och **allt till GraphQL** (krånglar till enkla GET-hälsokontroller, standardiserade HTTP-statuskoder i auth och binär `multipart/form-data`-uppladdning).
+
+**Databas – Postgres för delad relationell data, MongoDB för turer:** Vi delade upp datan efter läs- och skrivmönster: `users` och `guides` ligger kvar i **Postgres** eftersom de delas av många turer, kräver unika nycklar (`email`, `slug`) och filtreras med SQL, medan turer och mätpunkter (`tour_logs`) modelleras som dokument i **MongoDB** med inbäddade loggar och förberäknad `stats` (och envägsreferenser `user_id`/`guide_id` till Postgres). På så sätt undviker vi att `tour_logs` växer till tusentals rader per tur som måste joinas eller drar med sig 84 % oanvänd data i turlistan. Vi valde bort att **behålla allt i Postgres** (det ärligaste motalternativet med en enda databas, men sämre passform för växande tidsserier per tur), **Postgres `jsonb`** (skriver om hela fältet vid uppdatering och har sämre array-projektion) och **allt till MongoDB** (flyttar fungerande relationell data utan stöd för multi-dokument-transaktioner i vår fristående instans). Konsekvensen vi accepterar är två databaser att drifta och att referensintegritet mellan dem måste hållas i koden.
+
+**Säkerhet – försvar i djupet och gränserna för AI i pipelinen:** Säkerheten bygger på principen att inget litas på i klienten och att varje lagat hål bevisas av ett automatiskt test som var rött före fixen: `requireUser` + ägar-/rollkontroll mot databasen (A01), parametriserad SQL (`$1`) + Zod-validering före routen (A05), `scrypt` med slumpat salt och `timingSafeEqual` + kortlivad JWT (`1h`, `HS256`) enbart i minnet (A04/A07), borttagen `cors()`, CSP i varje nginx-`location` och `USER node` (A02), samt `wrap` runt async-routes (A10), förstärkt med tvingande skanning i CI (`npm audit`, Trivy, ZAP). Vi valde bort `localStorage` för tokens (känsligt för XSS – vi accepterar utloggning vid sidomladdning tills en `httpOnly` refresh-cookie finns) och `v-html` från redaktionen (ersatt av headless CMS med strukturerad rich text och `safeHref`). Samma säkerhets- och ansvarstänk styrde **AI-granskningen i pipelinen (M11)**: jobbet körs enbart som rådgivande *förslag* (`continue-on-error: true`, avslutar med `0`, utanför branch protection, bara läs- och kommentarsrättighet och aldrig på forkar). Eftersom modellen bara ser diffen (inte hela repot), kan utsättas för indirekt prompt injection och i vår utvärdering landade på 4 träffar, 1 miss och 2 oavgjorda, valde vi bort att göra den till en tvingande kontroll som riskerar att bli en "grind som ropar varg". Samtidigt hänger veckans hållbarhetsperspektiv ihop med vår prestandabudget från v.48: gränsen för sidans totalvikt vaktar även energi- och koldioxidavtryck (enligt Sustainable Web Design), där det ärliga påståendet är hur mycket lättare sidan faktiskt blev i kB.
+
+## Var det syns i mitt arbete
+
+**Beslutsdokumenten jag varit med om att skriva:**
+- **`docs/decisions/databas.md`** ([PR #59](https://github.com/utpost-team/utpost/pull/59), [PR #61](https://github.com/utpost-team/utpost/pull/61) – skrivet av Joakim och Andreas): dokumentmodellen för turer, gränsen mellan Postgres och MongoDB, mätningarna (186 frågor / 286 kB) samt jämförelsen mot alternativen vi valde bort.
+- **`docs/decisions/api-stil.md`** ([PR #65](https://github.com/utpost-team/utpost/pull/65) – skrivet av Joakim och Andreas): mätningarna före/efter (`~31 kB` → `~5,6 kB` på startsidan, `~280 kB` → `~7,1 kB` i turlistan), vad som går via GraphQL respektive REST och alternativen vi valde bort.
+- **`docs/security.md`** ([PR #92](https://github.com/utpost-team/utpost/pull/92)) och säkerhetstesterna i **[PR #85 (`m8-sakrad`)](https://github.com/utpost-team/utpost/pull/85)**: OWASP Top 10-genomgången, de 10 röda→gröna säkerhetstesterna i `api/src/routes/routes.test.js`, samt motiveringen bakom autentisering, validering, headers och kända brister.
+- **`docs/decisions/ai-granskning.md` och `docs/ai-in-pipeline.md`** ([PR #106](https://github.com/utpost-team/utpost/pull/106)–[#109](https://github.com/utpost-team/utpost/pull/109)): argumentationen för att hålla AI-granskningen som rådgivande förslag utanför branch protection, utvärderingen av 7 punkter på PR #107 och #108 (4 träffar, 1 miss, 2 oavgjorda) samt anpassningen av den AI-genererade `TourSearchFilter.vue`.
+
+## Kvar att förstå
+
+En rad. Tas upp på onsdagens checkpoint.
+
+## Siktar på VG
+
+Ja – Fullstack 19 (argumentera för val av API, databas och säkerhet).
