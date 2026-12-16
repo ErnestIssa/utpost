@@ -4,25 +4,35 @@
   "version": "1.4.2",
   "workspaces": [
     "api",
-    "web",
     "client",
     "shared"
   ],
   "scripts": {
-    "dev": "concurrently -n api,web,client -c blue,green,magenta \"npm run dev --workspace=api\" \"npm run dev --workspace=web\" \"npm run dev --workspace=client\"",
+    "start": "bash scripts/compose.sh up --build -d",
+    "stop": "bash scripts/compose.sh down",
+    "dev": "npm run db:up && concurrently -n api,client -c blue,magenta \"npm run dev --workspace=api\" \"npm run dev --workspace=client\"",
     "dev:api": "npm run dev --workspace=api",
-    "dev:web": "npm run dev --workspace=web",
     "dev:client": "npm run dev --workspace=client",
     "seed": "npm run seed --workspace=api",
+    "perf": "node scripts/perf.mjs",
+    "cms:setup": "node --env-file-if-exists=.env scripts/cms-setup.mjs",
+    "cms:migrate-guides": "node --env-file-if-exists=.env scripts/cms-migrate-guides.mjs",
     "lint": "npm run lint --workspace=client",
     "format:check": "npm run format:check --workspace=client",
     "test": "npm run test --workspace=client",
+    "test:api": "npm run test --workspace=api",
     "build": "npm run build --workspace=client",
-    "db:up": "bash scripts/db.sh up -d",
-    "db:down": "bash scripts/db.sh down",
-    "typecheck": "npm run typecheck --workspace=client && npm run typecheck --workspace=api"
+    "db:up": "bash scripts/compose.sh up -d postgres mongo",
+    "db:down": "bash scripts/compose.sh down",
+    "typecheck": "npm run codegen --workspace=client && npm run typecheck --workspace=client && npm run typecheck --workspace=api",
+    "mongo:smoke": "npm run mongo:smoke --workspace=api",
+    "migrate:logs": "npm run migrate:logs --workspace=api",
+    "ai:review": "node scripts/ai-review.mjs",
+    "ai:test": "node scripts/ai-test.mjs",
+    "ai:fel": "node scripts/ai-explain.mjs"
   },
   "devDependencies": {
+    "@anthropic-ai/sdk": "1.12.0",
     "concurrently": "^9.1.2"
   }
 }
